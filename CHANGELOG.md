@@ -1,3 +1,9 @@
+# 1.2.1
+
+Released on Sunday, December 21 2026.
+
+- Fixed `WebAssembly.Module.imports()` and `WebAssembly.Module.exports()` giving empty descriptor objects with `WasmDom.Register`
+
 # 1.2.0
 
 Released on Tuesday, November 24 2026.

@@ -361,8 +361,11 @@ internal sealed class WasmModuleMetadata
 }
 
 /// <summary>
-/// Represents a module export descriptor.
+/// Represents a module export descriptor. The WebAssembly JavaScript API defines it as a
+/// dictionary, so it has no interface object.
 /// </summary>
+[AngleSharp.Attributes.DomName("ModuleExportDescriptor")]
+[AngleSharp.Attributes.DomNoInterfaceObject]
 public sealed class WasmModuleExportDescriptor
 {
     internal WasmModuleExportDescriptor(string name, string kind, uint index, string[]? tagParameters)
@@ -393,8 +396,11 @@ public sealed class WasmModuleExportDescriptor
 }
 
 /// <summary>
-/// Represents a module import descriptor.
+/// Represents a module import descriptor. The WebAssembly JavaScript API defines it as a
+/// dictionary, so it has no interface object.
 /// </summary>
+[AngleSharp.Attributes.DomName("ModuleImportDescriptor")]
+[AngleSharp.Attributes.DomNoInterfaceObject]
 public sealed class WasmModuleImportDescriptor
 {
     internal WasmModuleImportDescriptor(string module, string name, string kind)
