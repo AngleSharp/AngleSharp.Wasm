@@ -10,20 +10,34 @@ using AngleSharp.Dom;
 using Wasmtime;
 
 /// <summary>
-/// The WebAssembly JavaScript API of a browsing context (an agent, in the terms of the
-/// standard): its objects (memories, tables, globals, instances) live in one store, so they can
-/// be imported by any of its modules, and values are converted as the standard says.
+/// The WebAssembly JavaScript API of a document (its realm, in the terms of the standard): its
+/// objects (memories, tables, globals, instances) live in one store, so they can be imported by
+/// any of its modules, and values are converted as the standard says.
 /// </summary>
+/// <remarks>
+/// The store goes with the document. Wasmtime holds the callbacks of host functions until the
+/// store is dropped, so they reach their functions (e.g. of scripts, holding their document)
+/// only weakly, through the realm: what the document holds on to the realm holds, and nothing
+/// outside of it keeps the document, and so the store, from being collected.
+/// </remarks>
 internal sealed class WasmJsRealm
 {
-    private static readonly ConditionalWeakTable<IBrowsingContext, WasmJsRealm> Realms = new();
+    private static readonly ConditionalWeakTable<IDocument, WasmJsRealm> Realms = new();
 
     private readonly ConditionalWeakTable<WasmJsCallable, Function> _functions = new();
-    private readonly Dictionary<(ulong, IntPtr), WasmJsCallable> _callables = new();
+    private readonly Dictionary<object, WasmJsCallable> _callables = new();
+    private readonly List<HostFunction> _hostFunctions = new();
     private Exception? _pending;
 
     private WasmJsRealm(WasmtimeWasmRuntime runtime)
     {
+        if (FuncField is null)
+        {
+            //  without it the same function would be a new one each time scripts get it (e.g.
+            //  table.get(0) !== instance.exports.f), which breaks the caches of the glue code
+            throw new NotSupportedException($"The WebAssembly JavaScript API does not support Wasmtime {WasmtimeVersion}: its Function has no field 'func' anymore, which tells functions apart.");
+        }
+
         Runtime = runtime;
         Context = runtime.CreateStoreContext();
     }
@@ -35,13 +49,13 @@ internal sealed class WasmJsRealm
     internal Store Store => Context.Store;
 
     /// <summary>
-    /// Gets the realm of the window's browsing context.
+    /// Gets the realm of the window's document.
     /// </summary>
     public static WasmJsRealm Of(IWindow window, IWasmRuntime runtime)
     {
-        var context = window?.Document?.Context ?? throw new InvalidOperationException("The window has no browsing context.");
+        var document = window?.Document ?? throw new InvalidOperationException("The window has no document.");
 
-        return Realms.GetValue(context, _ => runtime is WasmtimeWasmRuntime wasmtime
+        return Realms.GetValue(document, _ => runtime is WasmtimeWasmRuntime wasmtime
             ? new WasmJsRealm(wasmtime)
             : throw new NotSupportedException("The WebAssembly JavaScript API needs the Wasmtime runtime (WithWasm())."));
     }
@@ -161,7 +175,7 @@ internal sealed class WasmJsRealm
         }
 
         using var module = Wasmtime.Module.FromBytes(Runtime.Engine, "memory", CreateMemoryModule(minimum, maximum));
-        var instance = new Instance(Store, module);
+        var instance = Context.Run(static state => new Instance(state.Store, state.module), (Store, module));
         return instance.GetMemory("m")!;
     }
 
@@ -206,40 +220,27 @@ internal sealed class WasmJsRealm
     {
         var key = GetKey(function);
 
-        if (key is not null && _callables.TryGetValue(key.Value, out var known))
+        if (_callables.TryGetValue(key, out var known))
         {
             return known;
         }
 
         WasmJsCallable callable = arguments => Invoke(function, arguments);
         _functions.Add(callable, function);
-
-        if (key is not null)
-        {
-            _callables[key.Value] = callable;
-        }
-
+        _callables[key] = callable;
         return callable;
     }
 
     private static readonly FieldInfo? FuncField = typeof(Function).GetField("func", BindingFlags.Instance | BindingFlags.NonPublic);
 
-    //  Wasmtime gives a new object for the same function each time; what it stands for is the
-    //  store and index of wasmtime_func_t, which is all the fields of the struct.
-    private static (ulong, IntPtr)? GetKey(Function function)
-    {
-        if (FuncField?.GetValue(function) is { } func)
-        {
-            var fields = func.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+    /// <summary>
+    /// Gets the version of the Wasmtime package in use, for the messages of what it lacks.
+    /// </summary>
+    internal static string WasmtimeVersion => typeof(Function).Assembly.GetName().Version?.ToString() ?? "(unknown)";
 
-            if (fields.Length == 2 && fields[0].GetValue(func) is ulong store && fields[1].GetValue(func) is IntPtr index)
-            {
-                return (store, index);
-            }
-        }
-
-        return null;
-    }
+    //  Wasmtime gives a new object for the same function each time; what it stands for is its
+    //  wasmtime_func_t (an ExternFunc, of the store and index), which compares by value.
+    private static object GetKey(Function function) => FuncField!.GetValue(function)!;
 
     /// <summary>
     /// Gets the function of WebAssembly behind a function a script gave, if it is one.
@@ -280,8 +281,42 @@ internal sealed class WasmJsRealm
         return converted;
     }
 
-    private Function CreateHostFunction(WasmJsCallable callable, IReadOnlyList<ValueKind> parameters, IReadOnlyList<ValueKind> results) =>
-        Function.FromCallback(Store, (Caller caller, ReadOnlySpan<ValueBox> arguments, Span<ValueBox> values) =>
+    private Function CreateHostFunction(WasmJsCallable callable, IReadOnlyList<ValueKind> parameters, IReadOnlyList<ValueKind> results)
+    {
+        var host = new HostFunction(this, callable, parameters, results);
+        _hostFunctions.Add(host);
+        var reference = new WeakReference<HostFunction>(host);
+
+        return Function.FromCallback(Store, (Caller caller, ReadOnlySpan<ValueBox> arguments, Span<ValueBox> values) =>
+        {
+            if (!reference.TryGetTarget(out var target))
+            {
+                throw new ObjectDisposedException(nameof(WasmJsRealm), "The document of the function is gone.");
+            }
+
+            target.Call(arguments, values);
+        }, parameters, results);
+    }
+
+    /// <summary>
+    /// A function a module imports (e.g. of a script), which its realm holds.
+    /// </summary>
+    private sealed class HostFunction
+    {
+        private readonly WasmJsRealm _realm;
+        private readonly WasmJsCallable _callable;
+        private readonly IReadOnlyList<ValueKind> _parameters;
+        private readonly IReadOnlyList<ValueKind> _results;
+
+        public HostFunction(WasmJsRealm realm, WasmJsCallable callable, IReadOnlyList<ValueKind> parameters, IReadOnlyList<ValueKind> results)
+        {
+            _realm = realm;
+            _callable = callable;
+            _parameters = parameters;
+            _results = results;
+        }
+
+        public void Call(ReadOnlySpan<ValueBox> arguments, Span<ValueBox> values)
         {
             try
             {
@@ -289,14 +324,14 @@ internal sealed class WasmJsRealm
 
                 for (var i = 0; i < given.Length; i++)
                 {
-                    given[i] = FromBox(arguments[i], parameters[i]);
+                    given[i] = _realm.FromBox(arguments[i], _parameters[i]);
                 }
 
-                var result = callable(given);
+                var result = _callable(given);
 
                 if (values.Length == 1)
                 {
-                    values[0] = ToBox(result, results[0]);
+                    values[0] = _realm.ToBox(result, _results[0]);
                 }
                 else if (values.Length > 1)
                 {
@@ -304,17 +339,18 @@ internal sealed class WasmJsRealm
 
                     for (var i = 0; i < values.Length; i++)
                     {
-                        values[i] = ToBox(i < list.Count ? list[i] : Missing.Value, results[i]);
+                        values[i] = _realm.ToBox(i < list.Count ? list[i] : Missing.Value, _results[i]);
                     }
                 }
             }
             catch (Exception exception)
             {
                 //  what the script threw is what reaches the script calling into WebAssembly
-                _pending = exception;
+                _realm._pending = exception;
                 throw;
             }
-        }, parameters, results);
+        }
+    }
 
     /// <summary>
     /// Runs WebAssembly: a trap is a RuntimeError, unless a function of a script threw, which
@@ -328,7 +364,7 @@ internal sealed class WasmJsRealm
         {
             return Context.Run(static run => run(), action);
         }
-        catch (WasmtimeException exception)
+        catch (Exception exception) when (exception is WasmtimeException or TimeoutException)
         {
             var pending = _pending;
             _pending = null;

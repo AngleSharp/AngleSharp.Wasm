@@ -50,6 +50,8 @@ public sealed class WasmJsApiTests
         Assert.That(source.Instance.ScriptExports["callTwice"], Is.SameAs(callTwice));
     }
 
+    // Also pins what the runtime reads of Wasmtime's internals (Config.NativeHandle, the host
+    // memory creator): without them memory.buffer throws, as it can't share the bytes.
     [Test]
     public async Task MemoryIsSharedWithItsBuffer()
     {
@@ -99,5 +101,27 @@ public sealed class WasmJsApiTests
         var callTwice = (WasmJsCallable)source.Instance.ScriptExports["callTwice"]!;
 
         Assert.That(() => callTwice(new object?[] { 1.0 }), Throws.Exception.SameAs(thrown));
+    }
+
+    // Pins what the realm reads of Wasmtime's internals (Function.func), so an update of the
+    // Wasmtime package that changes them fails here rather than in the glue code of pages.
+    [Test]
+    public async Task FunctionIsTheSameOneWhereverScriptsGetIt()
+    {
+        using var context = BrowsingContext.New(Configuration.Default.WithWasm());
+        using var document = await context.OpenNewAsync();
+        var bytes = Wasmtime.Module.ConvertText("""
+            (module
+              (func $f (export "f") (result i32) i32.const 7)
+              (table (export "table") 1 funcref)
+              (elem (i32.const 0) $f)
+              (func (export "get") (result funcref) ref.func $f))
+            """);
+        var source = await WebAssembly.InstantiateAsync(context.Current!, bytes);
+        var exports = source.Instance.ScriptExports;
+        var get = (WasmJsCallable)exports["get"]!;
+
+        Assert.That(((WasmJsTable)exports["table"]!).Get(0), Is.SameAs(exports["f"]));
+        Assert.That(get(Array.Empty<object?>()), Is.SameAs(exports["f"]));
     }
 }

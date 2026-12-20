@@ -40,6 +40,9 @@ Status values:
 | Area | Status | Notes |
 | --- | --- | --- |
 | Runtime backend | Implemented | Uses Wasmtime through the default `WithWasm()` registration. |
+| Realms | Implemented | The objects of a document live in one store, which goes with the document. |
+| Workers | Not yet | `WebAssembly` is exposed to workers, but the worker contexts of AngleSharp.Js 1.3.0 don't get the runtime factory of their page. Works with the next release of AngleSharp.Js (1.3.1), which gives a worker the services of its page. |
+| Shared memories, threads | Not yet | `new WebAssembly.Memory({ shared: true })` throws; modules with shared memories don't compile. |
 | Invocation numeric value types | Implemented | `i32`, `i64`, `f32`, `f64` are supported for import/export invocation paths. |
 | Extended/reference value kinds | Partial | Table projections support `funcref` and `externref`; broader reference-type invocation marshaling is not yet exposed. |
 
@@ -47,6 +50,7 @@ Status values:
 
 The current implementation is validated by runtime and bridge tests in the repository, including:
 
+- the output of Emscripten, wasm-bindgen and TinyGo, run with its glue code in pages with AngleSharp.Js
 - compile and instantiate flows
 - module validation
 - response-based compilation and instantiation
@@ -62,6 +66,8 @@ The current implementation is validated by runtime and bridge tests in the repos
 - export descriptor extraction
 - custom section lookup behavior
 - host import wiring
+- the release of the store of a document
+- the time limit of calls
 
 ## Interpretation Notes
 

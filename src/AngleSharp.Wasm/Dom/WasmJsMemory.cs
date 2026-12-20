@@ -60,7 +60,8 @@ public sealed class WasmJsMemory
 
     /// <summary>
     /// Gets the bytes of the memory as scripts see them (memory.buffer): an ArrayBuffer sharing
-    /// them, which is a new one once the memory has grown, as in browsers.
+    /// them, which is a new one once the memory has grown, as in browsers. Throws a
+    /// <see cref="NotSupportedException"/> for a memory of scripts whose bytes can't be shared.
     /// </summary>
     [DomName("buffer")]
     [DomAccessor(Accessors.Getter)]
@@ -73,7 +74,15 @@ public sealed class WasmJsMemory
                 return new Memory<byte>(bytes);
             }
 
-            // the memory isn't in an array of .NET, so scripts get what is there at the moment
+            if (_realm is not null)
+            {
+                //  a copy would make writes of scripts (e.g. strings for the module) get lost
+                throw new NotSupportedException(_realm.Runtime.HasHostMemory
+                    ? "The bytes of this memory can't be shared with scripts."
+                    : $"The bytes of memories can't be shared with scripts: Wasmtime {WasmJsRealm.WasmtimeVersion} could not be configured to create them in arrays of .NET.");
+            }
+
+            // the memory of the bridge for C# isn't in an array of .NET: what is there at the moment
             return Buffer;
         }
     }

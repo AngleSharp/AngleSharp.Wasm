@@ -1,8 +1,15 @@
-# 1.2.1
+# 1.3.0
 
 Released on Sunday, December 21 2026.
 
+- Fixed a document whose scripts instantiated a module importing their functions never being released, with its store and memories
+- Fixed the objects of WebAssembly being shared by the documents of a browsing context, instead of each document having its own
+- Fixed the same function of WebAssembly not being the same for scripts when the Wasmtime package changed its internals; this is now an error
 - Fixed `WebAssembly.Module.imports()` and `WebAssembly.Module.exports()` giving empty descriptor objects with `WasmDom.Register`
+- Updated `memory.buffer` to throw instead of giving a copy when the bytes of the memory can't be shared
+- Updated `WasmRuntimeOptions` with a `Timeout` per call, 30 seconds by default (`null` turns it off)
+- Added `WebAssembly` to the members exposed to workers
+- Added end-to-end tests running the output of Emscripten, wasm-bindgen and TinyGo with AngleSharp.Js
 
 # 1.2.0
 

@@ -17,5 +17,13 @@
     <PackageReference Include="NUnit" Version="3.13.2" />
     <PackageReference Include="NUnit3TestAdapter" Version="4.2.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.2.0" />
+    <!-- scripts of pages using WebAssembly, and fetch(), for the end-to-end tests -->
+    <PackageReference Include="AngleSharp.Js" Version="1.3.0" />
+    <PackageReference Include="AngleSharp.Io" Version="1.4.0" />
+  </ItemGroup>
+
+  <!-- the output of real toolchains (see Fixtures/*/build.sh), served by FixtureRequester -->
+  <ItemGroup>
+    <None Include="Fixtures\**\*.wasm;Fixtures\**\*.js;Fixtures\**\*.html" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

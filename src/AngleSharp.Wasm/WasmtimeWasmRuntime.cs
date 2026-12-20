@@ -17,6 +17,7 @@ public sealed class WasmtimeWasmRuntime : IWasmRuntime, IWasmValidator
     private readonly long? _maximumMemorySize;
     private readonly uint? _maximumTableElements;
     private readonly ulong? _fuel;
+    private readonly EpochTicker? _ticker;
     private bool _disposed;
 
     /// <summary>
@@ -43,6 +44,11 @@ public sealed class WasmtimeWasmRuntime : IWasmRuntime, IWasmValidator
             throw new ArgumentOutOfRangeException(nameof(options), "MaximumMemorySize must not be negative.");
         }
 
+        if (options.Timeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "Timeout must be positive.");
+        }
+
         _maximumMemorySize = options.MaximumMemorySize;
         _maximumTableElements = options.MaximumTableElements;
         _fuel = options.Fuel;
@@ -53,9 +59,19 @@ public sealed class WasmtimeWasmRuntime : IWasmRuntime, IWasmValidator
             config.WithFuelConsumption(true);
         }
 
+        if (options.Timeout is not null)
+        {
+            config.WithEpochInterruption(true);
+        }
+
         // memories in arrays of .NET, which is what scripts get as their buffer
         HasHostMemory = HostMemory.TryConfigure(config);
         _engine = new Engine(config);
+
+        if (options.Timeout is TimeSpan timeout)
+        {
+            _ticker = new EpochTicker(_engine, timeout);
+        }
     }
 
     /// <summary>
@@ -79,7 +95,7 @@ public sealed class WasmtimeWasmRuntime : IWasmRuntime, IWasmValidator
             store.SetLimits(_maximumMemorySize, _maximumTableElements, null, null, null);
         }
 
-        return new WasmtimeStoreContext(store, _fuel);
+        return new WasmtimeStoreContext(store, _fuel, _ticker);
     }
 
     /// <inheritdoc />
@@ -131,7 +147,7 @@ public sealed class WasmtimeWasmRuntime : IWasmRuntime, IWasmValidator
                 }
             }
 
-            var context = new WasmtimeStoreContext(store, _fuel);
+            var context = new WasmtimeStoreContext(store, _fuel, _ticker);
             var instance = context.Run(static state => state.Linker.Instantiate(state.Store, state.Module), (Linker: linker, Store: store, wasmtimeModule.Module));
 
             return ValueTask.FromResult<IWasmInstance>(new WasmtimeInstance(context, instance));
@@ -152,6 +168,7 @@ public sealed class WasmtimeWasmRuntime : IWasmRuntime, IWasmValidator
         }
 
         _disposed = true;
+        _ticker?.Dispose();
         _engine.Dispose();
     }
 

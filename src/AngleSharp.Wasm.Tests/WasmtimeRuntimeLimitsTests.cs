@@ -120,6 +120,90 @@ public sealed class WasmtimeRuntimeLimitsTests
     }
 
     [Test]
+    public async Task TimeoutStopsAnEndlessLoopAndRestartsForTheNextCall()
+    {
+        using var runtime = new WasmtimeWasmRuntime(new WasmRuntimeOptions { Timeout = TimeSpan.FromMilliseconds(100) });
+        using var module = await runtime.CompileAsync(SpinModule).ConfigureAwait(false);
+        using var instance = await runtime.InstantiateAsync(module).ConfigureAwait(false);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        Assert.That(async () => await instance.InvokeAsync("spin").ConfigureAwait(false), Throws.TypeOf<TimeoutException>());
+        Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(10)));
+        Assert.That(async () => await instance.InvokeAsync("spin").ConfigureAwait(false), Throws.TypeOf<TimeoutException>());
+        Assert.That(await instance.InvokeAsync("answer").ConfigureAwait(false), Is.EqualTo(42));
+    }
+
+    [Test]
+    public async Task ReenteringTheInstanceFromAHostImportDoesNotRestartTheTimeout()
+    {
+        using var runtime = new WasmtimeWasmRuntime(new WasmRuntimeOptions { Timeout = TimeSpan.FromMilliseconds(100) });
+        using var module = await runtime.CompileAsync(ReenteringSpinModule).ConfigureAwait(false);
+        IWasmInstance? self = null;
+        var reentries = 0;
+
+        var imports = new[]
+        {
+            new WasmImportFunction(
+                "host",
+                "reenter",
+                Array.Empty<WasmValueType>(),
+                Array.Empty<WasmValueType>(),
+                _ =>
+                {
+                    reentries++;
+                    return self!.InvokeAsync("answer").AsTask().GetAwaiter().GetResult();
+                }),
+        };
+
+        using var instance = await runtime.InstantiateAsync(module, imports).ConfigureAwait(false);
+        self = instance;
+
+        Assert.That(async () => await instance.InvokeAsync("spin").ConfigureAwait(false), Throws.Exception);
+        Assert.That(reentries, Is.GreaterThan(0));
+        Assert.That(await instance.InvokeAsync("answer").ConfigureAwait(false), Is.EqualTo(42));
+    }
+
+    [Test]
+    public async Task BridgeReportsTimeoutAsRuntimeError()
+    {
+        var config = Configuration.Default.WithWasm(new WasmRuntimeOptions { Timeout = TimeSpan.FromMilliseconds(100) });
+        using var context = BrowsingContext.New(config);
+        using var document = await context.OpenNewAsync();
+        var source = await WebAssembly.InstantiateAsync(context.Current!, SpinModule);
+        var spin = (WasmJsCallable)source.Instance.ScriptExports["spin"]!;
+        var answer = (WasmJsCallable)source.Instance.ScriptExports["answer"]!;
+
+        Assert.That(() => spin(Array.Empty<object?>()), Throws.InstanceOf<WasmJsRuntimeError>().With.Message.Contains("time limit"));
+        Assert.That(answer(Array.Empty<object?>()), Is.EqualTo(42));
+        Assert.That(() => WebAssembly.Instantiate(context.Current!, SpinModule).Instance.Invoke("spin"), Throws.InstanceOf<WasmJsRuntimeError>().With.Message.Contains("time limit"));
+    }
+
+    [Test]
+    public async Task TimeoutCanBeTurnedOff()
+    {
+        using var runtime = new WasmtimeWasmRuntime(new WasmRuntimeOptions { Timeout = null });
+        using var module = await runtime.CompileAsync(SpinModule).ConfigureAwait(false);
+        using var instance = await runtime.InstantiateAsync(module).ConfigureAwait(false);
+
+        Assert.That(await instance.InvokeAsync("answer").ConfigureAwait(false), Is.EqualTo(42));
+    }
+
+    [Test]
+    public void TimeoutIsOnByDefault()
+    {
+        Assert.That(new WasmRuntimeOptions().Timeout, Is.EqualTo(WasmRuntimeOptions.DefaultTimeout));
+    }
+
+    [TestCase(0)]
+    [TestCase(-1)]
+    public void TimeoutThatIsNotPositiveIsRejected(int milliseconds)
+    {
+        Assert.That(
+            () => new WasmtimeWasmRuntime(new WasmRuntimeOptions { Timeout = TimeSpan.FromMilliseconds(milliseconds) }),
+            Throws.InstanceOf<ArgumentOutOfRangeException>());
+    }
+
+    [Test]
     public async Task MaximumMemorySizeStopsGrowthAndLargerInitialMemory()
     {
         using var runtime = new WasmtimeWasmRuntime(new WasmRuntimeOptions { MaximumMemorySize = 2 * PageSize });

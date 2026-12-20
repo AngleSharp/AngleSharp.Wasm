@@ -20,8 +20,7 @@ var config = Configuration.Default.WithWasm();
 
 ### `WithWasm(WasmRuntimeOptions)`
 
-Registers the default Wasmtime-backed runtime factory with resource limits. Every limit is off by
-default; set them when pages with untrusted WebAssembly are loaded.
+Registers the default Wasmtime-backed runtime factory with resource limits. Only the timeout is on by default (30 seconds per call); set the others when pages with untrusted WebAssembly are loaded.
 
 ```cs
 var config = Configuration.Default.WithWasm(new WasmRuntimeOptions
@@ -29,15 +28,13 @@ var config = Configuration.Default.WithWasm(new WasmRuntimeOptions
     MaximumMemorySize = 64 * 1024 * 1024, // bytes per linear memory
     MaximumTableElements = 10_000,        // elements per table
     Fuel = 100_000_000,                   // per call from the host and per instantiation
+    Timeout = TimeSpan.FromSeconds(5),    // per call from the host and per instantiation
 });
 ```
 
-- `MaximumMemorySize` and `MaximumTableElements` make instantiation fail when a memory or table
-  starts larger, and make growing beyond them fail.
-- `Fuel` is roughly one unit per executed WebAssembly instruction. A call that spends it traps,
-  which the bridge reports as `RuntimeError`; the next call gets a full budget again. Calls that
-  WebAssembly makes back into its own instance through a host import share the outer call's budget.
-  Fuel metering slows execution down, so it is only enabled when `Fuel` is set.
+- `MaximumMemorySize` and `MaximumTableElements` make instantiation fail when a memory or table starts larger, and make growing beyond them fail.
+- `Fuel` is roughly one unit per executed WebAssembly instruction. A call that spends it traps, which the bridge reports as `RuntimeError`; the next call gets a full budget again. Calls that  WebAssembly makes back into its own instance through a host import share the outer call's budget. Fuel metering slows execution down, so it is only enabled when `Fuel` is set.
+- `Timeout` is how long a call may run (`WasmRuntimeOptions.DefaultTimeout`, 30 seconds, unless set). A call that runs longer traps, which scripts get as a `RuntimeError` and the runtime API as a `TimeoutException`; the next call gets the full time again. As with fuel, calls back into the store from a host import share the time of the outer call, which includes the time spent in the imports. The time is measured with Wasmtime's epoch interruption in steps of 10 milliseconds; `null` turns it off, which also spares the (small) cost of its checks.
 
 The same options can be passed to `new WasmtimeWasmRuntime(options)` and
 `new WasmtimeWasmRuntimeFactory(options)`.
