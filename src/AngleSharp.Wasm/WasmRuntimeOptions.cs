@@ -1,9 +1,12 @@
 namespace AngleSharp.Wasm;
 
+using System;
+
 /// <summary>
-/// Optional resource limits for a WebAssembly runtime, honored by the default
-/// <see cref="WasmtimeWasmRuntime"/>. Every limit is off by default; set them when the runtime
-/// executes modules from untrusted content.
+/// Resource limits for a WebAssembly runtime, honored by the default
+/// <see cref="WasmtimeWasmRuntime"/>. Only the <see cref="Timeout"/> is on by default, so code
+/// that never ends can't hang the host; set the others when the runtime executes modules from
+/// untrusted content.
 /// </summary>
 public sealed class WasmRuntimeOptions
 {
@@ -30,4 +33,20 @@ public sealed class WasmRuntimeOptions
     /// down execution.
     /// </summary>
     public ulong? Fuel { get; set; }
+
+    /// <summary>
+    /// The default of <see cref="Timeout"/>: 30 seconds.
+    /// </summary>
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Gets or sets how long WebAssembly code may run per call from the host into an instance,
+    /// and per instantiation (start function); when it is over, the call traps (a RuntimeError for
+    /// scripts). As with <see cref="Fuel"/>, calls that WebAssembly makes back into its store from
+    /// a host import share the time of the outer call, which includes the time of the imports.
+    /// The time is measured in steps of a few milliseconds, by Wasmtime's epoch interruption.
+    /// <c>null</c> means no limit, which also spares the (small) cost of the checks.
+    /// Defaults to <see cref="DefaultTimeout"/>.
+    /// </summary>
+    public TimeSpan? Timeout { get; set; } = DefaultTimeout;
 }

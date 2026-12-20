@@ -69,7 +69,7 @@ instance.exports.run();
 - Import objects take functions of scripts, numbers and BigInts (for globals), and memories, tables and globals; `instance.exports` holds functions scripts call and the objects of memories, tables and globals.
 - `memory.buffer` is an ArrayBuffer sharing the bytes of the memory (the default Wasmtime backend keeps the memories in pinned .NET arrays), so writes of scripts and of WebAssembly see each other.
 
-The objects of a browsing context live in one Wasmtime store, so they can be imported by any of its modules.
+The objects of a document live in one Wasmtime store, so they can be imported by any of its modules; the store goes with the document.
 
 For C#, the synchronous bridge methods remain:
 

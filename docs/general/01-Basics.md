@@ -74,29 +74,17 @@ The registration describes the version of the library in use, so it never has to
 
 ## What Works Today
 
-- `WithWasm()` registers a default Wasmtime-backed runtime factory.
-- `WithWasmImports(...)` can provide host imports during instantiation.
-- The DOM surface exposes `WebAssembly.compile(...)` and `WebAssembly.instantiate(...)`.
-- `Module` metadata APIs are available:
-    - `exports()`
-    - `imports()`
-    - `customSections(sectionName)`
-- `Instance` supports:
-    - `exports` object access by name
-    - `invoke(exportName, ...args)` helper
-- Export descriptors expose spec-style fields (`name`, `kind`).
+- `WithWasm()` registers a default Wasmtime-backed runtime factory, with a timeout of 30 seconds per call.
+- `WithWasmImports(...)` can provide host imports for the C# bridge.
+- Scripts get the `WebAssembly` namespace of the standard: `validate`, `compile`, `instantiate`, `compileStreaming` and `instantiateStreaming` (giving promises) and the interfaces `Module`, `Instance`, `Memory`, `Table`, `Global`, `Tag`, `Exception` and the errors.
+- `memory.buffer` shares the bytes of the memory with scripts.
+- The glue code of real toolchains runs: the tests load the output of Emscripten, wasm-bindgen (Rust) and TinyGo in pages with AngleSharp.Js (see `src/AngleSharp.Wasm.Tests/Fixtures`).
 
 ## Current Limitations
 
-AngleSharp.Wasm currently implements a pragmatic subset of the WebAssembly JS API.
-
-- Synchronous bridge calls are used (`compile` / `instantiate` are not Promise-based APIs).
-- Streaming APIs synchronously buffer AngleSharp response streams. Compile options are forwarded to capable runtimes, but Wasmtime 44 does not support JavaScript string builtins or imported string constants.
-- `Instance.exports` function members are wrapper objects requiring `.invoke(...)`.
-- Compile, link, and execution failures are projected as `CompileError`, `LinkError`, and `RuntimeError` objects.
-- Exported memories, tables, globals, and tags have object projections; other non-function exports remain descriptors (`name`, `kind`).
+- Compiling is synchronous: the promises of `compile` and `instantiate` are settled right away, on the thread of the scripts.
+- Streaming APIs read the whole response body before compiling. Compile options are forwarded to capable runtimes, but Wasmtime 44 does not support JavaScript string builtins or imported string constants.
+- `WebAssembly` is not yet usable in workers, whose contexts (of AngleSharp.Js 1.3.0) don't get the services of their page.
+- Shared memories (threads), the exception handling and GC proposals and memories over 2 GiB are not supported.
 - Host-created exceptions support tag identity and typed payload inspection. The default Wasmtime 44 backend does not expose native Tag or Exception handles, so runtime-thrown Wasm exceptions are not yet projected.
-- `customSections(...)` returns payload bytes (`byte[]`) mapped from custom sections.
-- Runtime invocation/import marshaling is currently focused on numeric value kinds (`i32`, `i64`, `f32`, `f64`).
-
-These limitations are intentional for the current release scope and can be evolved incrementally.
+- The C# bridge (`WebAssembly.Instantiate(window, module)`, `Instance.Invoke(...)`) marshals the numeric value kinds (`i32`, `i64`, `f32`, `f64`); its instances have their own stores and use the imports of `WithWasmImports(...)`, which scripts don't see.

@@ -19,6 +19,7 @@ using System.Threading.Tasks;
 /// </summary>
 [DomName("WebAssembly")]
 [DomExposed("Window")]
+[DomExposed("Worker")]
 public static class WebAssembly
 {
     private static readonly ConditionalWeakTable<IBrowsingContext, IWasmRuntime> runtimeCache = new ();

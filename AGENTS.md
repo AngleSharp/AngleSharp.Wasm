@@ -72,7 +72,7 @@ The documented gaps include `WebAssembly.validate(...)`, streaming APIs, compile
 
 Add or update focused NUnit tests in `src/AngleSharp.Wasm.Tests/` for every behavior change. DOM bridge tests should configure a browsing context with `Configuration.Default.WithWasm()`. Runtime tests should cover both successful behavior and invalid input or disposal paths where applicable.
 
-For new WebAssembly binary fixtures, keep the fixture small and document its module shape near the byte array. Prefer testing the public bridge and runtime contracts rather than implementation details of Wasmtime.
+For new WebAssembly binary fixtures, keep the fixture small and document its module shape near the byte array. The output of real toolchains (Emscripten, wasm-bindgen, TinyGo) lives in `src/AngleSharp.Wasm.Tests/Fixtures/`, with sources and a `build.sh` each; `ToolchainTests` runs it with AngleSharp.Js, and is the check that real glue code still works after a change of the bridge. Prefer testing the public bridge and runtime contracts rather than implementation details of Wasmtime.
 
 ## Documentation
 

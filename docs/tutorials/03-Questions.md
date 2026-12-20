@@ -65,14 +65,18 @@ Current numeric value kinds are supported:
 
 ## How do I limit what a module can consume?
 
-By default a module can grow its memory and tables up to the WebAssembly maximum and run for as
-long as it likes. Pass `WasmRuntimeOptions` to `WithWasm(...)` to cap memory size, table
-elements and fuel (executed instructions per call); see the API page.
+By default a module can grow its memory and tables up to the WebAssembly maximum, and a call may run for 30 seconds. Pass `WasmRuntimeOptions` to `WithWasm(...)` to cap memory size, table elements, fuel (executed instructions per call) and the time per call; see the API page.
+
+## When are the instances of a page released?
+
+The objects of WebAssembly (instances, memories, tables, globals) belong to the document whose scripts created them, in one Wasmtime store. A new document starts with none of them, and once a document is gone (no longer referenced, e.g. after navigating away and leaving the history) the garbage collector releases its store, with the memory of its instances.
 
 ## What are known limitations today?
 
-- No Promise-based `compile` / `instantiate` bridge methods.
-- Streaming APIs buffer response bodies and return synchronously rather than returning promises.
+- Compiling happens on the thread of the scripts: the promises of `compile` and `instantiate` are settled right away.
+- Streaming APIs read the whole response body before compiling.
+- `WebAssembly` is not yet usable in workers: the worker contexts of AngleSharp.Js 1.3.0 don't get the services of their page (the runtime factory of `WithWasm()`).
+- Shared memories (threads) are not supported.
 - Wasmtime 44 cannot execute the `builtins` or `importedStringConstants` compile options; capable custom runtimes can implement them through `IWasmCompileOptionsCompiler`.
 - Runtime-thrown Wasm exception interoperability is not yet available.
 
