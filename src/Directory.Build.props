@@ -1,7 +1,9 @@
 <Project>
   <PropertyGroup>
-    <Description>Adds a way to run WebAssembly to AngleSharp.</Description>
     <Product>AngleSharp.Wasm</Product>
+    <Description>Adds a way to run WebAssembly to AngleSharp.</Description>
+    <Authors>AngleSharp</Authors>
+    <Copyright>Copyright 2013-2027, AngleSharp.</Copyright>
     <Version>1.3.0</Version>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
